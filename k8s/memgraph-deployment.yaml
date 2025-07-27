@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memgraph
+  namespace: memgraph
+  labels:
+    app: memgraph
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: memgraph
+  template:
+    metadata:
+      labels:
+        app: memgraph
+    spec:
+      serviceAccountName: memgraph
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+      containers:
+      - name: memgraph
+        image: memgraph/memgraph:2.11.1
+        ports:
+        - containerPort: 7687
+          name: bolt
+        - containerPort: 7444
+          name: management
+        - containerPort: 3000
+          name: lab
+        env:
+        - name: MEMGRAPH_USER
+          value: "memgraph"
+        - name: MEMGRAPH_PASSWORD
+          value: "citypulse123"
+        - name: MEMGRAPH_LOG_LEVEL
+          value: "INFO"
+        args:
+        - "--bolt-port=7687"
+        - "--log-level=INFO"
+        - "--also-log-to-stderr=true"
+        - "--auth-user-or-role-name-regex=.*"
+        - "--auth-password-permit-null=false"
+        - "--auth-password-strength-regex=.*"
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+        volumeMounts:
+        - name: memgraph-data
+          mountPath: /var/lib/memgraph
+        livenessProbe:
+          tcpSocket:
+            port: 7687
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 7687
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+      volumes:
+      - name: memgraph-data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: memgraph
+  namespace: memgraph
+  annotations:
+    iam.gke.io/gcp-service-account: citypulse-memgraph-dev@city-pulse-467118.iam.gserviceaccount.com

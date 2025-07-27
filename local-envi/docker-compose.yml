@@ -1,0 +1,248 @@
+version: '3.8'
+
+services:
+  # Infrastructure Services
+  memgraph:
+    image: memgraph/memgraph:latest
+    container_name: citypulse-memgraph
+    ports:
+      - "7687:7687"  # Bolt protocol
+      - "7444:7444"  # Memgraph Lab
+    environment:
+      - MEMGRAPH_USER=admin
+      - MEMGRAPH_PASSWORD=admin
+    volumes:
+      - memgraph_data:/var/lib/memgraph
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "7687"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine
+    container_name: citypulse-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  firestore-emulator:
+    image: gcr.io/google.com/cloudsdktool/cloud-sdk:latest
+    container_name: citypulse-firestore
+    ports:
+      - "8086:8086"
+    command: >
+      bash -c "
+        gcloud emulators firestore start --host-port=0.0.0.0:8086 --project=city-pulse-local
+      "
+    environment:
+      - FIRESTORE_EMULATOR_HOST=0.0.0.0:8086
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8086"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/cloud-sdk:latest
+    container_name: citypulse-pubsub
+    ports:
+      - "8085:8085"
+    command: >
+      bash -c "
+        gcloud emulators pubsub start --host-port=0.0.0.0:8085 --project=city-pulse-local
+      "
+    environment:
+      - PUBSUB_EMULATOR_HOST=0.0.0.0:8085
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Application Services
+  data-feeder:
+    build:
+      context: ./services/data-feeder
+      dockerfile: Dockerfile
+    container_name: citypulse-data-feeder
+    ports:
+      - "8084:8084"
+    environment:
+      - PORT=8084
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - PROJECT_ID=city-pulse-local
+      - DATA_FILE=/app/data/bengaluru_urban_incidents_10k.jsonl
+      - FEED_INTERVAL=5
+    volumes:
+      - ./datsets:/app/data
+    depends_on:
+      - pubsub-emulator
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  graph-etl:
+    build:
+      context: ./services/graph-etl
+      dockerfile: Dockerfile
+    container_name: citypulse-graph-etl
+    ports:
+      - "8083:8083"
+    environment:
+      - PORT=8083
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - PROJECT_ID=city-pulse-local
+      - MEMGRAPH_HOST=memgraph
+      - MEMGRAPH_PORT=7687
+      - MEMGRAPH_USER=admin
+      - MEMGRAPH_PASSWORD=admin
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - pubsub-emulator
+      - memgraph
+      - redis
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  rag-orchestrator:
+    build:
+      context: ./services/rag-orchestrator
+      dockerfile: Dockerfile
+    container_name: citypulse-rag-orchestrator
+    ports:
+      - "8081:8081"
+    environment:
+      - PORT=8081
+      - MEMGRAPH_HOST=memgraph
+      - MEMGRAPH_PORT=7687
+      - MEMGRAPH_USER=admin
+      - MEMGRAPH_PASSWORD=admin
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - PROJECT_ID=city-pulse-local
+    depends_on:
+      - memgraph
+      - redis
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  ai-insights-agent:
+    build:
+      context: ./services/ai-insights-agent
+      dockerfile: Dockerfile
+    container_name: citypulse-ai-insights
+    ports:
+      - "8082:8082"
+    environment:
+      - PORT=8082
+      - MEMGRAPH_HOST=memgraph
+      - MEMGRAPH_PORT=7687
+      - MEMGRAPH_USER=admin
+      - MEMGRAPH_PASSWORD=admin
+      - FIRESTORE_EMULATOR_HOST=firestore-emulator:8086
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - PROJECT_ID=city-pulse-local
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - INSIGHT_GENERATION_INTERVAL=300  # 5 minutes
+    depends_on:
+      - memgraph
+      - firestore-emulator
+      - pubsub-emulator
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  websocket-server:
+    build:
+      context: ./services/websocket-server
+      dockerfile: Dockerfile
+    container_name: citypulse-websocket
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - PROJECT_ID=city-pulse-local
+      - FIRESTORE_EMULATOR_HOST=firestore-emulator:8086
+    depends_on:
+      - pubsub-emulator
+      - firestore-emulator
+    networks:
+      - citypulse-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: citypulse-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_WEBSOCKET_URL=ws://localhost:8080
+      - REACT_APP_RAG_API_URL=http://localhost:8081
+      - REACT_APP_AI_INSIGHTS_URL=http://localhost:8082
+      - REACT_APP_GRAPH_ETL_URL=http://localhost:8083
+      - REACT_APP_DATA_FEEDER_URL=http://localhost:8084
+    depends_on:
+      - websocket-server
+      - rag-orchestrator
+      - ai-insights-agent
+    networks:
+      - citypulse-network
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  citypulse-network:
+    driver: bridge
+
+volumes:
+  memgraph_data:
+  redis_data:

@@ -1,0 +1,15 @@
+# City Pulse Terraform Variables
+# Copy this file to terraform.tfvars and update with your values
+
+# GCP Project Configuration
+project_id = "your-gcp-project-id"
+region     = "us-central1"
+zone       = "us-central1-a"
+
+# Environment
+environment = "dev"
+
+# Optional: Custom naming
+# You can override default resource names if needed
+# vpc_name = "custom-vpc-name"
+# cluster_name = "custom-cluster-name"

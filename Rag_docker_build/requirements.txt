@@ -1,0 +1,15 @@
+# FastAPI and web server dependencies
+fastapi>=0.100.0
+uvicorn[standard]>=0.20.0
+pydantic>=2.0.0
+
+# Google Cloud Platform dependencies
+google-cloud-aiplatform>=1.40.0
+vertexai>=1.40.0
+
+# Graph database client (using neo4j driver which is more stable)
+neo4j>=5.0.0
+
+# Basic utilities
+requests>=2.28.0
+python-dotenv>=1.0.0

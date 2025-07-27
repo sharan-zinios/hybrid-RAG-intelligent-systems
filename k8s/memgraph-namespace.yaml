@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: memgraph
+  labels:
+    name: memgraph
+    app: citypulse
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: memgraph
+  namespace: memgraph
+  annotations:
+    iam.gke.io/gcp-service-account: citypulse-memgraph-dev@city-pulse-467118.iam.gserviceaccount.com
+  labels:
+    app: memgraph
