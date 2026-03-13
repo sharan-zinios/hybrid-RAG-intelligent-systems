@@ -17,7 +17,7 @@
     "@mui/icons-material": "^5.14.0",
     "@mui/x-charts": "^6.0.0",
     "@mui/x-data-grid": "^6.0.0",
-    "axios": "^1.5.0",
+    "axios": "^1.13.5",
     "socket.io-client": "^4.7.0",
     "react-router-dom": "^6.15.0",
     "date-fns": "^2.30.0",
